@@ -32,19 +32,49 @@ jobs:
       - name: Install Rust font tools
         run: |
           cargo binstall --no-confirm diffenator3
+      # gftools-builder3 builds with fontc. Prefer the org-shared prebuilt binary
+      # published by the gftools-builder3 repo; fall back to compiling it (cached)
+      # if that release is not available.
+      - name: Download prebuilt gftools-builder3
+        id: prebuilt
+        continue-on-error: true
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          curl -fsSL https://github.com/simoncozens/gftools-builder3/releases/download/main-latest/gftools-builder-x86_64-linux -o "$HOME/.cargo/bin/gftools-builder"
+          chmod +x "$HOME/.cargo/bin/gftools-builder"
+          "$HOME/.cargo/bin/gftools-builder" --version
       - name: Resolve gftools-builder3 revision
+        if: steps.prebuilt.outcome != 'success'
         id: builder3-rev
         run: echo "sha=$(git ls-remote https://github.com/simoncozens/gftools-builder3 refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
-      - name: Cache gftools-builder3 binary
+      - name: Restore cached gftools-builder3 binary
+        if: steps.prebuilt.outcome != 'success'
         id: cache-builder3
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cargo/bin/gftools-builder
           key: gftools-builder3-${{ runner.os }}-${{ steps.builder3-rev.outputs.sha }}
-      - name: Install gftools-builder3 (builds with fontc)
-        if: steps.cache-builder3.outputs.cache-hit != 'true'
+      - name: Cache cargo downloads (fontc, babelfont-rs, deps)
+        if: steps.prebuilt.outcome != 'success' && steps.cache-builder3.outputs.cache-hit != 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-deps-${{ runner.os }}-${{ steps.builder3-rev.outputs.sha }}
+          restore-keys: |
+            cargo-deps-${{ runner.os }}-
+      - name: Compile gftools-builder3 (fallback)
+        if: steps.prebuilt.outcome != 'success' && steps.cache-builder3.outputs.cache-hit != 'true'
         run: |
           cargo install --git https://github.com/simoncozens/gftools-builder3 --branch main --locked gftools-builder
+      - name: Save gftools-builder3 binary to cache
+        if: steps.prebuilt.outcome != 'success' && steps.cache-builder3.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cargo/bin/gftools-builder
+          key: gftools-builder3-${{ runner.os }}-${{ steps.builder3-rev.outputs.sha }}
       - name: Install toolset
         run: |
           sudo apt-get update
