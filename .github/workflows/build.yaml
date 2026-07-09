@@ -32,6 +32,19 @@ jobs:
       - name: Install Rust font tools
         run: |
           cargo binstall --no-confirm diffenator3
+      - name: Resolve gftools-builder3 revision
+        id: builder3-rev
+        run: echo "sha=$(git ls-remote https://github.com/simoncozens/gftools-builder3 refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
+      - name: Cache gftools-builder3 binary
+        id: cache-builder3
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/bin/gftools-builder
+          key: gftools-builder3-${{ runner.os }}-${{ steps.builder3-rev.outputs.sha }}
+      - name: Install gftools-builder3 (builds with fontc)
+        if: steps.cache-builder3.outputs.cache-hit != 'true'
+        run: |
+          cargo install --git https://github.com/simoncozens/gftools-builder3 --branch main --locked gftools-builder
       - name: Install toolset
         run: |
           sudo apt-get update
